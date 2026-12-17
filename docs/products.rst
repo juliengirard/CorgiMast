@@ -40,6 +40,9 @@ Downloading
 
    $ corgisearch -p 1163 -P l2b,l3 --download ./data
 
-Files that already exist with the right size are skipped. Downloads use
-``/retrieve_product``. Exclusive-access files need ``--token`` (see
+Files that already exist with the right size are skipped. For each file,
+``corgisearch`` asks MAST (``/get_product_dl_info``) for a short-lived
+download link, usually a pre-signed cloud-storage URL, and fetches it directly.
+Failed files are listed with the server's error and the command exits with a
+non-zero status. Exclusive-access files need ``--token`` (see
 :doc:`installation`).

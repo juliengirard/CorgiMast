@@ -396,25 +396,97 @@ def list_products(dataset_ids, token=None):
     return prods
 
 
+DL_INFO_URL = API + "/get_product_dl_info"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Return 3xx responses instead of following them, so we can fetch the
+    target ourselves without forwarding our headers."""
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def product_url(product, token=None):
+    """
+    Where to download a product from.
+
+    MAST hands out a short-lived (5 min) pre-signed cloud URL, e.g. on AWS S3.
+    That URL carries its own credentials, so it must be fetched *without* our
+    MAST headers: S3 rejects a request that also has an ``Authorization``
+    header with HTTP 400. Returns ``(url, headers)``.
+    """
+    name = product.get("uri") or product["filename"]
+    try:
+        info = http_json(DL_INFO_URL + "?" + urllib.parse.urlencode(
+            {"product_name": name}), token=token, retries=1)
+        url = (info or {}).get("url") or ""
+    except SystemExit:          # http_json exits on HTTP errors; fall back
+        url = ""
+    if not url:                 # older servers: ask /retrieve_product
+        req = urllib.request.Request(RETRIEVE_URL + "?" + urllib.parse.urlencode(
+            {"product_name": name}), headers=_headers(token))
+        opener = urllib.request.build_opener(_NoRedirect)
+        try:
+            with opener.open(req, timeout=60) as r:      # served directly
+                return r.geturl(), _headers(token)
+        except urllib.error.HTTPError as e:
+            if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
+                url = urllib.parse.urljoin(RETRIEVE_URL, e.headers["Location"])
+            else:
+                raise
+    if url.startswith(("http://", "https://")) and \
+            urllib.parse.urlparse(url).netloc != urllib.parse.urlparse(MAST).netloc:
+        return url, {"User-Agent": USER_AGENT}            # pre-signed cloud URL
+    return urllib.parse.urljoin(API + "/", url), _headers(token)
+
+
 def download(product, outdir, token=None):
+    """Download one product into outdir; returns True on success."""
     os.makedirs(outdir, exist_ok=True)
     dest = os.path.join(outdir, product["filename"])
     if os.path.exists(dest) and os.path.getsize(dest) == product.get("size"):
         print(f"  exists  {dest}", file=sys.stderr)
-        return
-    url = RETRIEVE_URL + "?" + urllib.parse.urlencode(
-        {"product_name": product["uri"]})
-    req = urllib.request.Request(url, headers=_headers(token))
+        return True
+    for attempt in range(3):
+        try:
+            url, headers = product_url(product, token)
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=600) as r, \
+                    open(dest + ".part", "wb") as f:
+                while True:
+                    chunk = r.read(1 << 20)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+            size = os.path.getsize(dest + ".part")
+            if product.get("size") and size != product["size"]:
+                raise OSError(f"got {size} bytes, expected {product['size']}")
+            os.replace(dest + ".part", dest)
+            print(f"  saved   {dest}", file=sys.stderr)
+            return True
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", "replace")
+            code = ""
+            if "<Code>" in detail:                      # S3 XML error body
+                code = detail.split("<Code>")[1].split("</Code>")[0]
+            msg = f"HTTP {e.code}" + (f" {code}" if code else "")
+            if e.code in (400, 403) and code in ("ExpiredToken",
+                                                 "AccessDenied", "RequestExpired") \
+                    or e.code >= 500:
+                last = msg
+                continue                                # fresh URL and retry
+            last = msg
+            break
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            last = str(getattr(e, "reason", e))
+            time.sleep(2 * (attempt + 1))
     try:
-        with urllib.request.urlopen(req, timeout=600) as r, \
-                open(dest + ".part", "wb") as f:
-            while chunk := r.read(1 << 20):
-                f.write(chunk)
-        os.replace(dest + ".part", dest)
-        print(f"  saved   {dest}", file=sys.stderr)
-    except urllib.error.HTTPError as e:
-        print(f"  FAILED  {product['filename']}: HTTP {e.code} "
-              f"({product.get('access', '?')})", file=sys.stderr)
+        os.remove(dest + ".part")
+    except OSError:
+        pass
+    print(f"  FAILED  {product['filename']}: {last} "
+          f"({product.get('access', '?')})", file=sys.stderr)
+    return False
 
 
 # --------------------------------------------------------------------------
@@ -1390,8 +1462,12 @@ def main(argv=None):
             tot = sum(p.get("size") or 0 for p in prods)
             print(f"# Downloading {len(prods)} file(s), "
                   f"{tot / 1e6:.1f} MB -> {args.download}", file=sys.stderr)
-            for p in prods:
-                download(p, args.download, token=args.token)
+            ok = sum(bool(download(p, args.download, token=args.token))
+                     for p in prods)
+            print(f"# {ok}/{len(prods)} file(s) in {args.download}",
+                  file=sys.stderr)
+            if ok < len(prods):
+                sys.exit(1)
         return
 
     if args.format == "json":

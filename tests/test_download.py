@@ -3,6 +3,7 @@ from it without our MAST headers (S3 answers 400 if an Authorization header
 is present as well)."""
 import http.server
 import threading
+import urllib.error
 import urllib.request
 
 import pytest
@@ -99,3 +100,33 @@ def test_strip_default_port_keeps_signature_intact():
     assert cs.strip_default_port("http://h:80/x") == "http://h/x"
     assert cs.strip_default_port("https://h:8443/x") == "https://h:8443/x"
     assert cs.strip_default_port("https://h/x?a=%2F") == "https://h/x?a=%2F"
+
+
+@pytest.mark.parametrize("local_size,expect_download", [
+    (None, True),            # missing
+    (100, True),             # smaller: partial / aborted -> download again
+    (len(DATA), False),      # same size -> skip
+    (len(DATA) + 10, False), # larger -> keep (warn)
+])
+def test_existing_files_only_redownloaded_when_smaller(
+        monkeypatch, tmp_path, capsys, local_size, expect_download):
+    dest = tmp_path / "f.fits"
+    if local_size is not None:
+        dest.write_bytes(b"z" * local_size)
+    calls = []
+
+    def fake_url(p, token=None):
+        calls.append(p["filename"])
+        raise urllib.error.URLError("offline")       # stop before network
+
+    monkeypatch.setattr(cs, "product_url", fake_url)
+    monkeypatch.setattr(cs.time, "sleep", lambda s: None)
+    prod = {"filename": "f.fits", "uri": "d/f.fits", "size": len(DATA),
+            "access": "PUBLIC"}
+    cs.download(prod, str(tmp_path))
+    assert bool(calls) is expect_download
+    err = capsys.readouterr().err
+    if local_size == len(DATA) + 10:
+        assert "larger than expected" in err
+    if local_size == 100:
+        assert "partial" in err

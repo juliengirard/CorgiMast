@@ -42,7 +42,9 @@ Downloading
 
 Files go into one subfolder per program, e.g. ``./data/1163/``. Use
 ``--flat`` to put them all directly in ``./data``.
-Files that already exist with the right size are skipped. For each file,
+Files that already exist locally are skipped, unless they are smaller than
+the archive copy (a partial or aborted download), in which case they are
+downloaded again. For each file,
 ``corgisearch`` asks MAST (``/get_product_dl_info``) for a short-lived
 download link, usually a pre-signed cloud-storage URL, and fetches it directly.
 Failed files are listed with the server's error and the command exits with a

@@ -485,9 +485,17 @@ def download(product, outdir, token=None):
     """Download one product into outdir; returns True on success."""
     os.makedirs(outdir, exist_ok=True)
     dest = os.path.join(outdir, product["filename"])
-    if os.path.exists(dest) and os.path.getsize(dest) == product.get("size"):
-        print(f"  exists  {dest}", file=sys.stderr)
-        return True
+    want = product.get("size")
+    if os.path.exists(dest):
+        have = os.path.getsize(dest)
+        if not want or have >= want:
+            # complete (or size unknown): keep it
+            note = "" if not want or have == want else \
+                f"  (larger than expected: {have} > {want} bytes, kept)"
+            print(f"  exists  {dest}{note}", file=sys.stderr)
+            return True
+        print(f"  partial {dest} ({have}/{want} bytes), downloading again",
+              file=sys.stderr)
     for attempt in range(3):
         try:
             url, headers = product_url(product, token)

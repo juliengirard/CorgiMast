@@ -15,7 +15,8 @@ def fake_api(monkeypatch, rows_factory):
         sent["conditions"] = cond
         return rows
 
-    prods = [{"filename": f"x_{lv}.fits", "category": lv, "file_suffix": f"_l{lv}",
+    prods = [{"filename": f"x_{lv}.fits", "dataset": rows[0]["fileSetName"],
+              "category": lv, "file_suffix": f"_l{lv}",
               "size": 1000, "access": "PUBLIC", "filters": "1F", "uri": f"x_{lv}"}
              for lv in ("1", "2a", "2b", "3")]
     monkeypatch.setattr(cs, "search", search)
@@ -52,3 +53,22 @@ def test_email_without_config_is_explained(monkeypatch):
     monkeypatch.setattr(cs, "_smtp_password", lambda: None)
     with pytest.raises(RuntimeError, match="mailapp"):
         cs.notify_email("someone@example.org", "t", "b")
+
+
+def test_program_from_dataset():
+    assert cs.program_from_dataset("cgi_0113701001001001001_20261206t0035287") == 1137
+    assert cs.program_from_dataset(
+        "cgi_0110001001002001002_20260902t0156286_l1_.fits") == 1100
+    assert cs.program_from_dataset("something_else.fits") is None
+
+
+def test_download_goes_into_program_folders(fake_api, monkeypatch, tmp_path):
+    got = []
+    monkeypatch.setattr(cs, "download",
+                        lambda p, d, token=None, progress=None: got.append(d) or True)
+    cs.main(["--program", "1163", "-P", "l3", "--download", str(tmp_path)])
+    assert got == [str(tmp_path / "1163")]
+    got.clear()
+    cs.main(["--program", "1163", "-P", "l3", "--download", str(tmp_path),
+             "--flat"])
+    assert got == [str(tmp_path)]

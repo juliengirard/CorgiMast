@@ -40,7 +40,19 @@ Downloading
 
    $ corgisearch -p 1163 -P l2b,l3 --download ./data
 
-Files that already exist with the right size are skipped. For each file,
+A progress bar shows files done and remaining, data transferred, speed and
+the estimated time left::
+
+   [##########....................] 211/634 files, 423 left | 1.12 GB/3.36 GB | 11.7 MB/s | ETA 3:11 | …20261206t0035287_l1_.fits 58%
+
+When the output is not a terminal (e.g. a log file) or with ``--no-progress``,
+one ``[n/total]`` line is printed per file instead.
+
+Files go into one subfolder per program, e.g. ``./data/1163/``. Use
+``--flat`` to put them all directly in ``./data``.
+Files that already exist locally are skipped, unless they are smaller than
+the archive copy (a partial or aborted download), in which case they are
+downloaded again. For each file,
 ``corgisearch`` asks MAST (``/get_product_dl_info``) for a short-lived
 download link, usually a pre-signed cloud-storage URL, and fetches it directly.
 Failed files are listed with the server's error and the command exits with a

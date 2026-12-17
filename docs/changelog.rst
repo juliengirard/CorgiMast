@@ -1,0 +1,20 @@
+Changelog
+=========
+
+0.1.0 (unreleased)
+------------------
+
+First release. The tool was previously distributed as the single file
+``cgi_search.py``.
+
+* ``corgisearch`` command-line tool: search by ``--days``, ``--target``
+  (SIMBAD) or ``--program``.
+* ``--summary`` / ``--details`` per-program reports (table, Markdown, CSV,
+  JSON).
+* Product-level selection for listing and downloading (``-l``, ``-P``).
+* ``--watch`` mode with macOS, Mail-app, SMTP and ntfy notifications, plus a
+  launchd helper (``--print-launchd``).
+* SIMBAD name resolution through the CfA mirror (TAP, then script interface),
+  then CDS, then Sesame.
+* Watch state moved to ``~/.corgisearch_state.json``. An existing
+  ``~/.cgi_search_state.json`` is still read.

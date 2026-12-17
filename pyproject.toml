@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "corgimast"
+dynamic = ["version"]
+description = "Search, summarize, monitor and download Roman Coronagraph (CGI) data from MAST"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Julien Girard" }]
+requires-python = ">=3.8"
+dependencies = []          # standard library only
+keywords = ["Roman", "coronagraph", "CGI", "MAST", "astronomy", "archive"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: BSD License",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Astronomy",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+docs = ["sphinx>=7", "furo", "sphinx-argparse"]
+
+[project.scripts]
+corgisearch = "corgimast.corgisearch:cli"
+
+[project.urls]
+Homepage = "https://github.com/juliengirard/CorgiMast"
+Documentation = "https://corgimast.readthedocs.io"
+Issues = "https://github.com/juliengirard/CorgiMast/issues"
+
+[tool.setuptools.dynamic]
+version = { attr = "corgimast.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

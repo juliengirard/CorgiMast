@@ -459,6 +459,28 @@ def product_url(product, token=None):
     return urllib.parse.urljoin(API + "/", url), _headers(token)
 
 
+def program_from_dataset(name):
+    """Program number from a CGI dataset/file name, or None.
+
+    'cgi_0113701001001001001_20261206t0035287' -> 1137: the visit ID is
+    '0' + PPPP (program) + execution plan, pass, visit, ...
+    """
+    import re
+    m = re.match(r"cgi_0(\d{4})\d{14}_", os.path.basename(str(name or "")))
+    return int(m.group(1)) if m else None
+
+
+def program_dir(outdir, product, program_of=None):
+    """outdir/<program>, e.g. ONSKY/1137 (outdir/unknown_program if unknown)."""
+    ds = product.get("dataset") or product.get("filename")
+    prog = (program_of or {}).get(ds)
+    if prog in (None, ""):
+        prog = program_from_dataset(ds) or program_from_dataset(
+            product.get("filename"))
+    return os.path.join(outdir, str(prog) if prog not in (None, "")
+                        else "unknown_program")
+
+
 def download(product, outdir, token=None):
     """Download one product into outdir; returns True on success."""
     os.makedirs(outdir, exist_ok=True)
@@ -1265,7 +1287,11 @@ def build_parser():
     o.add_argument("--products", action="store_true",
                    help="list the files (products) for each matching dataset")
     o.add_argument("--download", metavar="DIR",
-                   help="download the products of matching datasets to DIR")
+                   help="download the products of matching datasets into "
+                        "DIR/<program>/ (e.g. DIR/1137/)")
+    o.add_argument("--flat", action="store_true",
+                   help="with --download, put all files directly in DIR "
+                        "instead of one subfolder per program")
     o.add_argument("--list-columns", action="store_true",
                    help="print all searchable CGI columns and exit")
 
@@ -1481,10 +1507,17 @@ def main(argv=None):
             tot = sum(p.get("size") or 0 for p in prods)
             print(f"# Downloading {len(prods)} file(s), "
                   f"{tot / 1e6:.1f} MB -> {args.download}", file=sys.stderr)
-            ok = sum(bool(download(p, args.download, token=args.token))
-                     for p in prods)
-            print(f"# {ok}/{len(prods)} file(s) in {args.download}",
-                  file=sys.stderr)
+            program_of = {r.get("fileSetName"): r.get("program")
+                          for r in rows}
+            ok, dirs = 0, set()
+            for p in prods:
+                d = args.download if args.flat else \
+                    program_dir(args.download, p, program_of)
+                dirs.add(d)
+                ok += bool(download(p, d, token=args.token))
+            where = ", ".join(sorted(dirs)) if len(dirs) <= 5 else \
+                f"{len(dirs)} program folders under {args.download}"
+            print(f"# {ok}/{len(prods)} file(s) in {where}", file=sys.stderr)
             if ok < len(prods):
                 sys.exit(1)
         return

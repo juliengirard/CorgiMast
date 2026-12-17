@@ -40,6 +40,8 @@ Downloading
 
    $ corgisearch -p 1163 -P l2b,l3 --download ./data
 
+Files go into one subfolder per program, e.g. ``./data/1163/``. Use
+``--flat`` to put them all directly in ``./data``.
 Files that already exist with the right size are skipped. For each file,
 ``corgisearch`` asks MAST (``/get_product_dl_info``) for a short-lived
 download link, usually a pre-signed cloud-storage URL, and fetches it directly.

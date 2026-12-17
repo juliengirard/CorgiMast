@@ -19,6 +19,7 @@ First release. The tool was previously distributed as the single file
 * Downloads fetch the pre-signed cloud URL from ``get_product_dl_info``
   without MAST headers. Before, a set MAST token was forwarded to S3, which
   answered HTTP 400. Failed downloads now show the S3 error code, are retried
-  with a fresh URL, and partial files are removed.
+  with a fresh URL, and partial files are removed. The explicit ``:443`` in
+  MAST's pre-signed URLs is dropped so that S3 signatures match.
 * Watch state moved to ``~/.corgisearch_state.json``. An existing
   ``~/.cgi_search_state.json`` is still read.

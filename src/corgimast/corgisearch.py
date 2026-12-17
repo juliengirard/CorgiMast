@@ -406,6 +406,25 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def strip_default_port(url):
+    """'https://host:443/path?q' -> 'https://host/path?q' (query untouched).
+
+    Pre-signed S3 URLs sign the ``Host`` header. MAST writes them with an
+    explicit ``:443``; browsers and curl drop a default port from ``Host`` but
+    Python's urllib keeps it, which makes S3 answer 403 SignatureDoesNotMatch.
+    """
+    parts = urllib.parse.urlsplit(url)
+    default = {"https": 443, "http": 80}.get(parts.scheme)
+    try:
+        port = parts.port
+    except ValueError:
+        return url
+    if port is None or port != default:
+        return url
+    host = parts.netloc.rsplit(":", 1)[0]
+    return urllib.parse.urlunsplit(parts._replace(netloc=host))
+
+
 def product_url(product, token=None):
     """
     Where to download a product from.
@@ -436,7 +455,7 @@ def product_url(product, token=None):
                 raise
     if url.startswith(("http://", "https://")) and \
             urllib.parse.urlparse(url).netloc != urllib.parse.urlparse(MAST).netloc:
-        return url, {"User-Agent": USER_AGENT}            # pre-signed cloud URL
+        return strip_default_port(url), {"User-Agent": USER_AGENT}  # pre-signed
     return urllib.parse.urljoin(API + "/", url), _headers(token)
 
 

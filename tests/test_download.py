@@ -87,3 +87,15 @@ def test_failed_download_reports_s3_error_code(servers, tmp_path, monkeypatch,
     assert not cs.download(prod, str(tmp_path))
     assert "FAILED  y.fits: HTTP 404" in capsys.readouterr().err
     assert not list(tmp_path.iterdir())
+
+
+def test_strip_default_port_keeps_signature_intact():
+    url = ("https://bucket.s3.us-east-1.amazonaws.com:443/science/f_l1_.fits"
+           "?X-Amz-Credential=ASIA%2F20261217%2Fus-east-1%2Fs3%2Faws4_request"
+           "&X-Amz-SignedHeaders=host&X-Amz-Signature=abc")
+    out = cs.strip_default_port(url)
+    assert out.startswith("https://bucket.s3.us-east-1.amazonaws.com/science/")
+    assert out.split("?", 1)[1] == url.split("?", 1)[1]     # query unchanged
+    assert cs.strip_default_port("http://h:80/x") == "http://h/x"
+    assert cs.strip_default_port("https://h:8443/x") == "https://h:8443/x"
+    assert cs.strip_default_port("https://h/x?a=%2F") == "https://h/x?a=%2F"

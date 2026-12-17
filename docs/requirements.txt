@@ -1,0 +1,6 @@
+# Packages needed to build the CorgiMast documentation (Read the Docs, CI).
+# corgimast itself needs nothing beyond the Python standard library; the docs
+# import it straight from src/ (see docs/conf.py).
+sphinx>=7
+furo
+sphinx-argparse

@@ -130,3 +130,62 @@ def test_existing_files_only_redownloaded_when_smaller(
         assert "larger than expected" in err
     if local_size == 100:
         assert "partial" in err
+
+
+class FakeTTY:
+    def __init__(self, tty):
+        self.buf, self.tty = [], tty
+
+    def write(self, s):
+        self.buf.append(s)
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return self.tty
+
+
+def test_progress_bar_terminal(monkeypatch):
+    out = FakeTTY(True)
+    bar = cs.Progress(3, 15_000_000, stream=out, width=160)
+    bar.start_file("a.fits", 5_000_000)
+    bar.advance(2_500_000)
+    line = bar.line()
+    assert "0/3 files, 3 left" in line and "a.fits 50%" in line
+    assert "2.5 MB/15.0 MB" in line
+    bar.end_file("ok")
+    bar.start_file("b.fits", 5_000_000)
+    bar.end_file("skipped")
+    bar.log("  saved   a.fits")
+    line = bar.line()
+    assert line.startswith("[") and "2/3 files, 1 left" in line
+    assert "10.0 MB/15.0 MB" in line
+    bar.close()
+    text = "".join(out.buf)
+    assert "\r\033[K" in text and "  saved   a.fits\n" in text
+
+
+def test_progress_plain_lines_when_not_a_terminal():
+    out = FakeTTY(False)
+    bar = cs.Progress(2, 2000, stream=out)
+    bar.start_file("a.fits", 1000)
+    bar.log("  saved   a.fits")
+    bar.end_file("ok")
+    bar.start_file("b.fits", 1000)
+    bar.log("  FAILED  b.fits: HTTP 403")
+    bar.end_file("failed")
+    bar.close()
+    assert "".join(out.buf) == ("[1/2] saved   a.fits\n"
+                                "[2/2] FAILED  b.fits: HTTP 403\n")
+    assert (bar.ok, bar.failed, bar.files_done) == (1, 1, 2)
+
+
+def test_download_drives_progress(servers, tmp_path):
+    out = FakeTTY(False)
+    bar = cs.Progress(1, len(DATA), stream=out)
+    prod = {"filename": "x_l1_.fits", "uri": "x/x_l1_.fits",
+            "size": len(DATA), "access": "PUBLIC"}
+    assert cs.download(prod, str(tmp_path), progress=bar)
+    assert bar.ok == 1 and bar.transferred == len(DATA)
+    assert "".join(out.buf).startswith("[1/1] saved")

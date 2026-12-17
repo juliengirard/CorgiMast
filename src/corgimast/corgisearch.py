@@ -481,22 +481,136 @@ def program_dir(outdir, product, program_of=None):
                         else "unknown_program")
 
 
-def download(product, outdir, token=None):
+def _fmt_mb(n):
+    return f"{n / 1e9:.2f} GB" if n >= 1e9 else f"{n / 1e6:.1f} MB"
+
+
+def _fmt_eta(sec):
+    if sec is None or sec != sec or sec == float("inf"):
+        return "--:--"
+    sec = int(sec)
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}h{m:02d}m" if h else f"{m}:{s:02d}"
+
+
+class Progress:
+    """Overall download progress on stderr.
+
+    On a terminal: one self-updating bar (files done / remaining, bytes,
+    speed, ETA, current file) with per-file messages printed above it.
+    Otherwise (log files, pipes): plain '[n/total] message' lines.
+    """
+
+    def __init__(self, n_files, n_bytes, stream=None, width=None):
+        import shutil
+        self.stream = stream or sys.stderr
+        self.tty = hasattr(self.stream, "isatty") and self.stream.isatty()
+        self.n_files, self.n_bytes = n_files, max(n_bytes, 0)
+        self.files_done = self.ok = self.failed = self.skipped = 0
+        self.bytes_done = 0          # finished files (incl. skipped)
+        self.cur_name, self.cur_size, self.cur_bytes = "", 0, 0
+        self.transferred = 0         # bytes actually downloaded this run
+        self.t0 = time.time()
+        self._last = 0.0
+        self.width = width or shutil.get_terminal_size((100, 20)).columns
+
+    # -- per-file events ------------------------------------------------
+    def start_file(self, name, size):
+        self.cur_name, self.cur_size, self.cur_bytes = name, size or 0, 0
+        self.draw(force=True)
+
+    def advance(self, n):
+        self.cur_bytes += n
+        self.transferred += n
+        self.draw()
+
+    def restart_file(self):          # retry: discard the bytes of this file
+        self.transferred -= self.cur_bytes
+        self.cur_bytes = 0
+
+    def end_file(self, status):      # 'ok' | 'skipped' | 'failed'
+        self.files_done += 1
+        self.bytes_done += self.cur_size
+        setattr(self, status, getattr(self, status) + 1)
+        self.cur_name, self.cur_size, self.cur_bytes = "", 0, 0
+        self.draw(force=True)
+
+    # -- output ---------------------------------------------------------
+    def log(self, msg):
+        if self.tty:
+            self.stream.write("\r\033[K" + msg + "\n")
+            self.draw(force=True)
+        else:
+            n = min(self.files_done + 1, self.n_files)
+            self.stream.write(f"[{n}/{self.n_files}] {msg.strip()}\n")
+        self.stream.flush()
+
+    def line(self):
+        done_b = self.bytes_done + self.cur_bytes
+        frac = done_b / self.n_bytes if self.n_bytes else (
+            self.files_done / self.n_files if self.n_files else 1)
+        el = max(time.time() - self.t0, 1e-6)
+        rate = self.transferred / el
+        left_b = max(self.n_bytes - done_b, 0)
+        eta = left_b / rate if rate > 0 else None
+        remaining = self.n_files - self.files_done
+        stats = (f" {self.files_done}/{self.n_files} files, {remaining} left"
+                 f" | {_fmt_mb(done_b)}/{_fmt_mb(self.n_bytes)}"
+                 f" | {rate / 1e6:.1f} MB/s | ETA {_fmt_eta(eta)}")
+        if self.failed:
+            stats += f" | {self.failed} failed"
+        if self.cur_name and self.cur_size:
+            name = self.cur_name if len(self.cur_name) <= 30 else \
+                "\u2026" + self.cur_name[-29:]
+            stats += f" | {name} {100 * self.cur_bytes // self.cur_size}%"
+        bar_w = max(10, min(30, self.width - len(stats) - 4))
+        fill = int(round(bar_w * min(frac, 1)))
+        return f"[{'#' * fill}{'.' * (bar_w - fill)}]{stats}"[: self.width - 1]
+
+    def draw(self, force=False):
+        if not self.tty:
+            return
+        now = time.time()
+        if not force and now - self._last < 0.2:
+            return
+        self._last = now
+        self.stream.write("\r\033[K" + self.line())
+        self.stream.flush()
+
+    def close(self):
+        if self.tty:
+            self.draw(force=True)
+            self.stream.write("\n")
+            self.stream.flush()
+
+
+def download(product, outdir, token=None, progress=None):
     """Download one product into outdir; returns True on success."""
     os.makedirs(outdir, exist_ok=True)
     dest = os.path.join(outdir, product["filename"])
     want = product.get("size")
+    log = progress.log if progress else \
+        (lambda m: print(m, file=sys.stderr))
+    if progress:
+        progress.start_file(product["filename"], want)
+
+    def finish(status):
+        if progress:
+            progress.end_file(status)
+        return status != "failed"
     if os.path.exists(dest):
         have = os.path.getsize(dest)
         if not want or have >= want:
             # complete (or size unknown): keep it
             note = "" if not want or have == want else \
                 f"  (larger than expected: {have} > {want} bytes, kept)"
-            print(f"  exists  {dest}{note}", file=sys.stderr)
-            return True
-        print(f"  partial {dest} ({have}/{want} bytes), downloading again",
-              file=sys.stderr)
+            log(f"  exists  {dest}{note}")
+            return finish("skipped")
+        log(f"  partial {dest} ({have}/{want} bytes), downloading again")
     for attempt in range(3):
+        if progress and attempt:
+            progress.restart_file()
         try:
             url, headers = product_url(product, token)
             req = urllib.request.Request(url, headers=headers)
@@ -507,12 +621,14 @@ def download(product, outdir, token=None):
                     if not chunk:
                         break
                     f.write(chunk)
+                    if progress:
+                        progress.advance(len(chunk))
             size = os.path.getsize(dest + ".part")
             if product.get("size") and size != product["size"]:
                 raise OSError(f"got {size} bytes, expected {product['size']}")
             os.replace(dest + ".part", dest)
-            print(f"  saved   {dest}", file=sys.stderr)
-            return True
+            log(f"  saved   {dest}")
+            return finish("ok")
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace")
             code = ""
@@ -533,9 +649,9 @@ def download(product, outdir, token=None):
         os.remove(dest + ".part")
     except OSError:
         pass
-    print(f"  FAILED  {product['filename']}: {last} "
-          f"({product.get('access', '?')})", file=sys.stderr)
-    return False
+    log(f"  FAILED  {product['filename']}: {last} "
+        f"({product.get('access', '?')})")
+    return finish("failed")
 
 
 # --------------------------------------------------------------------------
@@ -1297,6 +1413,8 @@ def build_parser():
     o.add_argument("--download", metavar="DIR",
                    help="download the products of matching datasets into "
                         "DIR/<program>/ (e.g. DIR/1137/)")
+    o.add_argument("--no-progress", action="store_true",
+                   help="with --download, no progress bar (one line per file)")
     o.add_argument("--flat", action="store_true",
                    help="with --download, put all files directly in DIR "
                         "instead of one subfolder per program")
@@ -1518,11 +1636,16 @@ def main(argv=None):
             program_of = {r.get("fileSetName"): r.get("program")
                           for r in rows}
             ok, dirs = 0, set()
-            for p in prods:
-                d = args.download if args.flat else \
-                    program_dir(args.download, p, program_of)
-                dirs.add(d)
-                ok += bool(download(p, d, token=args.token))
+            bar = None if args.no_progress else Progress(len(prods), tot)
+            try:
+                for p in prods:
+                    d = args.download if args.flat else \
+                        program_dir(args.download, p, program_of)
+                    dirs.add(d)
+                    ok += bool(download(p, d, token=args.token, progress=bar))
+            finally:
+                if bar:
+                    bar.close()
             where = ", ".join(sorted(dirs)) if len(dirs) <= 5 else \
                 f"{len(dirs)} program folders under {args.download}"
             print(f"# {ok}/{len(prods)} file(s) in {where}", file=sys.stderr)

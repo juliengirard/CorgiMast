@@ -18,6 +18,8 @@ First release. The tool was previously distributed as the single file
   answered HTTP 400. Failed downloads now show the S3 error code, are retried
   with a fresh URL, and partial files are removed. The explicit `:443` in
   MAST's pre-signed URLs is dropped so that S3 signatures match.
+- Download progress bar: files done/remaining, data, speed, ETA and the
+  current file (`--no-progress` to disable).
 - Existing files are re-downloaded only if they are smaller than the archive
   copy (partial or aborted downloads).
 - `--download DIR` saves files in `DIR/<program>/` (`--flat` for one folder).

@@ -65,7 +65,7 @@ def test_program_from_dataset():
 def test_download_goes_into_program_folders(fake_api, monkeypatch, tmp_path):
     got = []
     monkeypatch.setattr(cs, "download",
-                        lambda p, d, token=None: got.append(d) or True)
+                        lambda p, d, token=None, progress=None: got.append(d) or True)
     cs.main(["--program", "1163", "-P", "l3", "--download", str(tmp_path)])
     assert got == [str(tmp_path / "1163")]
     got.clear()

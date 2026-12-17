@@ -26,12 +26,19 @@ Target names are resolved with the **SIMBAD database**, operated at CDS,
 Strasbourg, France, through its CfA (Harvard) mirror and CDS services
 (Wenger et al. 2000, A&AS 143, 9).
 
-corgidrp
---------
+Logo
+----
 
-The corgi in the CorgiMast logo comes from the `corgidrp
-<https://github.com/roman-corgi/corgidrp>`_ (Roman Coronagraph data reduction
-pipeline) project logo.
+The CorgiMast logo is an original drawing with three elements:
+
+* a Pembroke Welsh corgi head, inspired by the corgi of `corgidrp
+  <https://github.com/roman-corgi/corgidrp>`_ (the Roman Coronagraph data
+  reduction pipeline);
+* a cloud holding a data archive, with a blue circle standing for MAST and an
+  arrow for the download;
+* a space telescope modelled on the Roman Space Telescope.
+
+It does not reproduce any of these projects' logos.
 
 Claude
 ------
@@ -48,3 +55,4 @@ Disclaimer
 CorgiMast is a community tool. It is not an official product of STScI, MAST,
 NASA or the Roman Coronagraph team. Mission names and logos belong to their
 respective owners.
+The CorgiMast logo source is ``docs/_static/corgimast_logo.svg``.

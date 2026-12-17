@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/_static/corgimast_logo.png" alt="CorgiMast logo" width="260">
+  <img src="docs/_static/corgimast_banner.png" alt="CorgiMast" width="560">
 </p>
 
 # CorgiMast
@@ -60,8 +60,10 @@ Run `corgisearch -h` for all options.
   [data-use and acknowledgment guidelines](https://archive.stsci.edu/publishing/mission-acknowledgements).
 - Target name resolution: the **SIMBAD** database, operated at CDS,
   Strasbourg, France, accessed through its CfA (Harvard) mirror and CDS.
-- The CorgiMast corgi comes from the
-  [corgidrp](https://github.com/roman-corgi/corgidrp) project logo.
+- The CorgiMast logo is an original drawing inspired by the
+  [corgidrp](https://github.com/roman-corgi/corgidrp) corgi, MAST (the
+  archive "cloud") and the Roman Space Telescope. It contains no third-party
+  logos.
 - CorgiMast was developed with the assistance of **Claude** (Anthropic), an AI
   model. All code was reviewed, tested and is maintained by the authors.
 

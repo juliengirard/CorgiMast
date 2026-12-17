@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """
-cgi_search.py - Search MAST for Roman Coronagraph Instrument (CGI) data.
+corgisearch - Search MAST for Roman Coronagraph Instrument (CGI) data.
+
+Part of CorgiMast (https://github.com/juliengirard/CorgiMast).
 
 Uses the MAST "Roman CGI Search" API
   https://mast.stsci.edu/search/docs/?urls.primaryName=roman_cgi_api
@@ -10,26 +12,27 @@ Uses the MAST "Roman CGI Search" API
 
 Filters (combine freely; they are ANDed together):
   --days N        observations whose visit started in the last N days
-  --target NAME   object name resolved by SIMBAD (via CDS Sesame), then matched
+  --target NAME   object name resolved by SIMBAD (CfA mirror, then CDS), matched
                   on pointing coordinates (ra_ref/dec_ref) within --radius
   --program ID    Roman program (proposal) number, e.g. 1159
 
 Examples:
-  cgi_search.py --days 7
-  cgi_search.py --target "42 Peg" --days 30
-  cgi_search.py --program 1159 --level 2b --format csv > p1159.csv
-  cgi_search.py --target "zet Peg" --products
-  cgi_search.py --program 1159 --days 3 --download ./cgi_data --level 1
-  cgi_search.py --days 14 --summary            # one line per program
-  cgi_search.py --days 14 --summary --details  # + times and SPAM..DPAM
-  cgi_search.py --watch --notify macos --notify email:me@example.org
-  cgi_search.py --watch --notify macos --print-launchd 30 > \
-      ~/Library/LaunchAgents/edu.roman.cgi_search.watch.plist
-  cgi_search.py --program 1163 -P l3           # list only the L3 files
-  cgi_search.py --days 30 -P l2b,l4 --download ./cgi   # fetch L2b + L4 only
-  cgi_search.py --days 14 --summary -f markdown > week.md
+  corgisearch --days 7
+  corgisearch --target "42 Peg" --days 30
+  corgisearch --program 1159 --level 2b --format csv > p1159.csv
+  corgisearch --target "zet Peg" --products
+  corgisearch --program 1159 --days 3 --download ./cgi_data --level 1
+  corgisearch --days 14 --summary            # one line per program
+  corgisearch --days 14 --summary --details  # + times and SPAM..DPAM
+  corgisearch --watch --notify macos --notify email:me@example.org
+  corgisearch --watch --notify macos --print-launchd 30 > \
+      ~/Library/LaunchAgents/io.github.juliengirard.corgimast.watch.plist
+  corgisearch --program 1163 -P l3           # list only the L3 files
+  corgisearch --days 30 -P l2b,l4 --download ./cgi   # fetch L2b + L4 only
+  corgisearch --days 14 --summary -f markdown > week.md
 
 Only the Python standard library is required.
+Developed with the assistance of Claude (Anthropic).
 """
 
 import argparse
@@ -43,6 +46,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+
+try:
+    from corgimast import __version__
+except ImportError:  # running the file directly
+    __version__ = "0.1.0"
 from datetime import datetime, timedelta, timezone
 
 MAST = "https://mast.stsci.edu"
@@ -116,7 +124,7 @@ def format_levels(counts, n):
             parts.append(f"L{lv}" if c == n else f"L{lv} ({c})")
     return ", ".join(parts)
 
-USER_AGENT = "cgi_search.py/1.0 (python urllib)"
+USER_AGENT = f"corgisearch/{__version__} (+https://github.com/juliengirard/CorgiMast)"
 
 
 # --------------------------------------------------------------------------
@@ -586,10 +594,12 @@ def _counts_str(counter, sep=", ", limit=6):
 def summarize(rows, max_items=3, greek=True, details=False):
     """Group dataset rows by program; return list of summary dicts.
 
-    With details=True the instrument setup is left out of 'content' (it is
-    shown per mechanism instead) and timing fields are filled in:
-      start_utc   first frame start          elapsed_s  last frame end - start
-      exposure_s  sum of exposure_time over all frames (datasets)
+    With ``details=True`` the instrument setup is left out of ``content``
+    (it is shown per mechanism instead). Timing fields are always filled in:
+
+    * ``start_utc``: start of the first frame;
+    * ``elapsed_s``: end of the last frame minus ``start_utc``;
+    * ``exposure_s``: sum of ``exposure_time`` over all frames (datasets).
     """
     groups = {}
     for r in rows:
@@ -800,10 +810,14 @@ def write_csv(rows, cols, fh):
 # --------------------------------------------------------------------------
 # Watch mode: notify when programs start / complete
 # --------------------------------------------------------------------------
-DEFAULT_STATE = os.path.join(os.path.expanduser("~"), ".cgi_search_state.json")
+DEFAULT_STATE = os.path.join(os.path.expanduser("~"), ".corgisearch_state.json")
 
 
 def _load_state(path):
+    legacy = os.path.join(os.path.expanduser("~"), ".cgi_search_state.json")
+    if path == DEFAULT_STATE and not os.path.exists(path) and \
+            os.path.exists(legacy):
+        path = legacy                    # state from the old cgi_search.py
     try:
         with open(path) as f:
             return json.load(f)
@@ -840,10 +854,13 @@ def watch_programs(rows, state_path, complete_after_h, notify_existing=False,
     Compare current per-program summaries with the saved state.
     Returns a list of (event, summary_dict, extra_text) and saves new state.
 
-    Events:  STARTED   program seen for the first time
-             UPDATE    new product levels appeared (e.g. L2b, L3)
-             COMPLETED no new frames for `complete_after_h` hours
-             RESUMED   new data for a program previously marked complete
+    Events:
+
+    * ``STARTED``: program seen for the first time;
+    * ``UPDATE``: new product levels appeared (e.g. L2b, L3);
+    * ``COMPLETED``: no new frames for ``complete_after_h`` hours;
+    * ``RESUMED``: new data for a program previously marked complete.
+
     MAST has no 'program complete' flag yet, so completion is inferred from
     the quiet period, measured both from the last frame time and from when
     this watcher last saw the dataset count change (archive ingest lags).
@@ -940,10 +957,10 @@ def _smtp_password():
     pw = os.environ.get("CGI_SMTP_PASSWORD")
     if pw:
         return pw
-    if sys.platform == "darwin":        # macOS Keychain, service cgi_search_smtp
+    if sys.platform == "darwin":        # macOS Keychain, service corgimast_smtp
         import subprocess
         r = subprocess.run(["security", "find-generic-password", "-s",
-                            "cgi_search_smtp", "-w"],
+                            "corgimast_smtp", "-w"],
                            capture_output=True, text=True)
         if r.returncode == 0:
             return r.stdout.strip()
@@ -954,7 +971,7 @@ def notify_email(to_addr, title, body):
     """SMTP settings from environment:
        CGI_SMTP_HOST (default smtp.gmail.com), CGI_SMTP_PORT (587),
        CGI_SMTP_USER, CGI_SMTP_PASSWORD (or macOS Keychain item
-       'cgi_search_smtp'), CGI_MAIL_FROM (defaults to CGI_SMTP_USER)."""
+       'corgimast_smtp'), CGI_MAIL_FROM (defaults to CGI_SMTP_USER)."""
     import smtplib
     import ssl
     from email.message import EmailMessage
@@ -967,16 +984,16 @@ def notify_email(to_addr, title, body):
             "no SMTP server configured. Either use --notify mailapp:ADDRESS "
             "(sends through the macOS Mail app, no password needed), or set "
             "CGI_SMTP_HOST / CGI_SMTP_USER and store the password with: "
-            "security add-generic-password -s cgi_search_smtp -a \"$USER\" -w")
+            "security add-generic-password -s corgimast_smtp -a \"$USER\" -w")
     if user and not pw:
         raise RuntimeError(
             f"CGI_SMTP_USER is set but no password was found for {user}: set "
-            "CGI_SMTP_PASSWORD or add a Keychain item named cgi_search_smtp")
+            "CGI_SMTP_PASSWORD or add a Keychain item named corgimast_smtp")
     msg = EmailMessage()
     msg["Subject"] = title
     msg["From"] = os.environ.get("CGI_MAIL_FROM", user or to_addr)
     msg["To"] = to_addr
-    msg.set_content(body + "\n\n-- cgi_search.py --watch\n"
+    msg.set_content(body + "\n\n-- corgisearch --watch\n"
                     "MAST CGI search: https://mast.stsci.edu/search/ui/#/roman_cgi\n")
     ctx = ssl.create_default_context()
     if port == 465:
@@ -1000,7 +1017,7 @@ def notify_mailapp(to_addr, title, body):
     if sys.platform != "darwin":
         raise RuntimeError("mailapp: only available on macOS")
     esc = lambda t: t.replace("\\", "\\\\").replace('"', '\\"')
-    body = body + "\n\n-- cgi_search.py --watch\n" \
+    body = body + "\n\n-- corgisearch --watch\n" \
         "MAST CGI search: https://mast.stsci.edu/search/ui/#/roman_cgi\n"
     script = f'''
 tell application "Mail"
@@ -1054,7 +1071,7 @@ def print_launchd(argv, minutes):
         args.append(a)
     prog = [sys.executable, script] + args
     log = os.path.join(os.path.expanduser("~"), "Library", "Logs",
-                       "cgi_search.log")
+                       "corgisearch.log")
     env = {k: os.environ[k] for k in ("CGI_SMTP_HOST", "CGI_SMTP_PORT",
                                       "CGI_SMTP_USER", "CGI_MAIL_FROM",
                                       "MAST_API_TOKEN", "CGI_SEARCH_RESOLVERS")
@@ -1065,7 +1082,7 @@ def print_launchd(argv, minutes):
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>edu.roman.cgi_search.watch</string>
+  <key>Label</key><string>io.github.juliengirard.corgimast.watch</string>
   <key>ProgramArguments</key>
   <array>
 {chr(10).join(f"    <string>{escape(a)}</string>" for a in prog)}
@@ -1084,6 +1101,7 @@ def print_launchd(argv, minutes):
 
 def build_parser():
     p = argparse.ArgumentParser(
+        prog="corgisearch",
         description="Search MAST for Roman Coronagraph (CGI) datasets.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="examples:" + __doc__.split("Examples:")[1].split("Only the")[0],
@@ -1195,6 +1213,8 @@ def build_parser():
     m.add_argument("--dry-run", action="store_true",
                    help="print the API request(s) without sending them")
     m.add_argument("-v", "--verbose", action="store_true")
+    m.add_argument("--version", action="version",
+                   version=f"%(prog)s {__version__}")
     return p
 
 
@@ -1205,7 +1225,7 @@ def main(argv=None):
         return
     if args.test_notify:
         send_notifications(args, "Roman CGI: test notification",
-                           "If you can read this, cgi_search.py --watch "
+                           "If you can read this, corgisearch --watch "
                            "notifications work.")
         return
     if args.watch and args.days is None:
@@ -1383,8 +1403,13 @@ def main(argv=None):
         print_table(rows, cols)
 
 
-if __name__ == "__main__":
+def cli():
+    """Console-script entry point (``corgisearch``)."""
     try:
         main()
     except KeyboardInterrupt:
         sys.exit(130)
+
+
+if __name__ == "__main__":
+    cli()
